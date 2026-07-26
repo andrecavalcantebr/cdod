@@ -1,0 +1,14 @@
+// Exemplo minimo de instalacao (nao faz parte da matriz de cobertura de
+// gramatica em tests/README.md) - copiado para dist/src/main.cdod pelo
+// alvo "make dist", pra quem acabou de instalar o cdod ter algo pra
+// compilar e rodar na hora. Toca as duas coisas basicas: C puro passando
+// direto (import_c/printf) e um tipo CDOD sendo transpilado de verdade
+// (i32 -> int32_t).
+
+import_c <stdio.h>;
+
+int main(void) {
+    i32 answer = 42;
+    printf("Hello from CDOD! answer=%d\n", answer);
+    return 0;
+}

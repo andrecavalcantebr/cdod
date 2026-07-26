@@ -1,0 +1,46 @@
+// Teste 10: programa completo, integrando import_c, soa, arena, defer,
+// parallel foreach com reduce, variant e desempacotamento de erro.
+
+import_c <stdio.h>;
+import_c <math.h>;
+
+struct Particle {
+    f32 x, y;
+    f32 vx, vy;
+};
+
+variant StepResult {
+    Ok(i32 steps);
+    Err(i32 code);
+}
+
+error StepResult simulate(buffer soa Particle particles, i32 n, f32 dt) {
+    f32 total_speed = 0;
+    parallel(reduce: + total_speed) foreach (Particle *p : particles) {
+        p->x = p->x + p->vx * dt;
+        p->y = p->y + p->vy * dt;
+        total_speed = total_speed + sqrtf(p->vx * p->vx + p->vy * p->vy);
+    }
+
+    if (total_speed > 1000.0f) {
+        error StepResult err_result;
+        return err_result;
+    }
+
+    StepResult ok_result;
+    return ok_result;
+}
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);
+
+    i32 n = 1000;
+    buffer soa Particle particles = alloc(&a, Particle, n);
+
+    StepResult r = simulate(particles, n, 0.016f) ? : (StepResult){0};
+
+    printf("simulation done\n");
+    return 0;
+}

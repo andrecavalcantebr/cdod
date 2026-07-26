@@ -1,0 +1,47 @@
+// Teste 11: soa (Struct of Arrays) isolado, nas duas formas da EBNF.
+// soa nao cria tipo novo, so diz como tratar a memoria do tipo base:
+//   1) como TypeModifier dentro de CDoDType (buffer soa T / slice soa T,
+//      em qualquer ordem - soa e buffer/slice sao flags ortogonais) -
+//      dono ou visao, tamanho definido em runtime via alloc() sobre arena.
+//   2) SoaArrayDecl, fora de CDoDType: "soa" Tipo nome[N]; - mesma
+//      ordem de um declarator C (soa e so prefixo aditivo), sem arena,
+//      tamanho compile-time.
+// Em nenhuma das formas o "soa" se repete no binding do foreach: ele
+// usa so o tipo do elemento, ja que a inversao AoS->SoA e propriedade
+// da colecao declarada, nao do elemento iterado.
+
+struct Particle {
+    f32 x, y;
+    f32 vx, vy;
+};
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);
+
+    buffer soa Particle particles = alloc(&a, Particle, 100);
+
+    foreach (Particle *p : particles) {
+        p->x = p->x + p->vx;
+        p->y = p->y + p->vy;
+    }
+
+    slice soa Particle view = particles[0:50];   // fatia da colecao SoA, O(1)
+
+    foreach (Particle *p : view) {
+        p->vx = 0;
+        p->vy = 0;
+    }
+
+    soa Particle historico[100];   // SoaArrayDecl: mesma ordem de um declarator C, soa como prefixo
+
+    // TypeModifier em qualquer ordem, mesmo tipo resultante que "buffer soa Particle":
+    soa buffer Particle tambem_particles;
+
+    // TypeModifier tambem combina com error/optional, em qualquer posicao:
+    error buffer soa Particle particulas_arriscadas;
+    optional soa buffer Particle particulas_talvez;
+
+    return 0;
+}

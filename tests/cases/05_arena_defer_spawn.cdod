@@ -1,0 +1,23 @@
+// Teste 05: arenas, DeferStmt nas tres formas (atalho, statement e bloco
+// com snapshot) e SpawnStmt.
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);                 // atalho: reset_arena(&a) no fim do escopo
+
+    arena *pa = &a;
+    defer(snapshot) {
+        i32 *buf = alloc(pa, i32, 100);
+        buf[0] = 42;
+    }
+
+    defer printf("cleanup simples de uma linha\n");
+
+    spawn {
+        printf("executando em uma tarefa spawned\n");
+    }
+
+    reset_arena(&a);
+    return 0;
+}

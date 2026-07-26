@@ -1,0 +1,14 @@
+// Teste 04: variant (tagged union) com VariantCase de aridade variada,
+// incluindo caso sem campos (FieldList vazia).
+
+variant Shape {
+    Circle(f32 radius);
+    Rectangle(f32 width, f32 height);
+    Triangle(f32 base, f32 height, f32 angle);
+    Empty();
+}
+
+variant Result {
+    Ok(i32 value);
+    Err(i32 code, f32 severity);
+}

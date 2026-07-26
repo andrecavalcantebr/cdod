@@ -1,0 +1,137 @@
+// Teste 12: RNA (MLP 2-2-1, sigmoid) resolvendo XOR - caso de integracao
+// "real", misturando C puro (laco de epocas, funcao sigmoid auxiliar,
+// relatorio via printf) com construtos CDOD (arena/defer, buffer/matriz,
+// variant+error+ternario, parallel foreach com reduce, apply). Primeiro
+// caso efetivamente compilado por um backend C e executado de verdade
+// (ver tests/README.md) - nenhum construto novo em relacao aos 11
+// anteriores, so uma combinacao mais proxima de um programa real.
+
+import_c <stdio.h>;
+import_c <math.h>;
+import_c <stdlib.h>;
+
+variant TrainResult {
+    Converged(i32 epoch, f32 loss);
+    MaxEpochsReached(f32 loss);
+}
+
+static float sigmoid(float z) {
+    return 1.0f / (1.0f + expf(-z));
+}
+
+error TrainResult train_xor(buffer(2) f32 w1, buffer f32 b1, buffer f32 w2, buffer f32 bias2,
+                             buffer f32 x0, buffer f32 x1, buffer f32 y, buffer f32 sq_errors,
+                             i32 max_epochs, f32 lr, f32 target_loss) {
+    for (i32 epoch = 0; epoch < max_epochs; epoch++) {
+        for (i32 s = 0; s < 4; s++) {
+            f32 in0 = x0[s];
+            f32 in1 = x1[s];
+            f32 target = y[s];
+
+            f32 z0 = in0 * w1[0, 0] + in1 * w1[1, 0] + b1[0];
+            f32 z1 = in0 * w1[0, 1] + in1 * w1[1, 1] + b1[1];
+            f32 h0 = sigmoid(z0);
+            f32 h1 = sigmoid(z1);
+
+            f32 zout = h0 * w2[0] + h1 * w2[1] + bias2[0];
+            f32 out = sigmoid(zout);
+
+            f32 err = out - target;
+            f32 delta_out = err * out * (1.0f - out);
+
+            f32 delta_h0 = delta_out * w2[0] * h0 * (1.0f - h0);
+            f32 delta_h1 = delta_out * w2[1] * h1 * (1.0f - h1);
+
+            w2[0] = w2[0] - lr * delta_out * h0;
+            w2[1] = w2[1] - lr * delta_out * h1;
+            bias2[0] = bias2[0] - lr * delta_out;
+
+            w1[0, 0] = w1[0, 0] - lr * delta_h0 * in0;
+            w1[1, 0] = w1[1, 0] - lr * delta_h0 * in1;
+            w1[0, 1] = w1[0, 1] - lr * delta_h1 * in0;
+            w1[1, 1] = w1[1, 1] - lr * delta_h1 * in1;
+            b1[0] = b1[0] - lr * delta_h0;
+            b1[1] = b1[1] - lr * delta_h1;
+
+            sq_errors[s] = err * err;
+        }
+
+        if (epoch % 200 == 0 || epoch == max_epochs - 1) {
+            f32 total = 0;
+            parallel(reduce: + total) foreach (f32 e : sq_errors) {
+                total = total + e;
+            }
+            f32 avg_loss = total / 4.0f;
+            printf("epoch %d: loss=%f\n", epoch, avg_loss);
+
+            if (avg_loss < target_loss) {
+                TrainResult ok_result = TrainResult_Converged(epoch, avg_loss);
+                return ok_result;
+            }
+        }
+    }
+
+    f32 final_total = 0;
+    parallel(reduce: + final_total) foreach (f32 e : sq_errors) {
+        final_total = final_total + e;
+    }
+    TrainResult mx_result = TrainResult_MaxEpochsReached(final_total / 4.0f);
+    return mx_result;
+}
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);
+
+    buffer f32 x0 = alloc(&a, f32, 4);
+    buffer f32 x1 = alloc(&a, f32, 4);
+    buffer f32 y  = alloc(&a, f32, 4);
+    x0[0] = 0.0f; x1[0] = 0.0f; y[0] = 0.0f;
+    x0[1] = 0.0f; x1[1] = 1.0f; y[1] = 1.0f;
+    x0[2] = 1.0f; x1[2] = 0.0f; y[2] = 1.0f;
+    x0[3] = 1.0f; x1[3] = 1.0f; y[3] = 0.0f;
+
+    buffer(2) f32 w1 = alloc(&a, f32, 2, 2);
+    buffer f32 b1 = alloc(&a, f32, 2);
+    buffer f32 w2 = alloc(&a, f32, 2);
+    buffer f32 bias2 = alloc(&a, f32, 1);
+    buffer f32 sq_errors = alloc(&a, f32, 4);
+
+    srand(42);
+    for (i32 i = 0; i < 2; i++) {
+        for (i32 j = 0; j < 2; j++) {
+            w1[i, j] = ((float)(rand() % 200) - 100.0f) / 500.0f;
+        }
+        b1[i] = 0.0f;
+        w2[i] = ((float)(rand() % 200) - 100.0f) / 500.0f;
+    }
+    bias2[0] = 0.0f;
+
+    printf("treinando RNA XOR (2-2-1)...\n");
+    TrainResult result = train_xor(w1, b1, w2, bias2, x0, x1, y, sq_errors, 4000, 0.5f, 0.02f) ? : TrainResult_MaxEpochsReached(-1.0f);
+
+    if (result.tag == TrainResult_Tag_Converged) {
+        printf("convergiu no epoch %d (loss=%f)\n", result.as.Converged.epoch, result.as.Converged.loss);
+    } else {
+        printf("atingiu o limite de epocas (loss final=%f)\n", result.as.MaxEpochsReached.loss);
+    }
+
+    buffer f32 predictions = alloc(&a, f32, 4);
+    for (i32 s = 0; s < 4; s++) {
+        f32 in0 = x0[s];
+        f32 in1 = x1[s];
+        f32 h0 = sigmoid(in0 * w1[0, 0] + in1 * w1[1, 0] + b1[0]);
+        f32 h1 = sigmoid(in0 * w1[0, 1] + in1 * w1[1, 1] + b1[1]);
+        f32 out = sigmoid(h0 * w2[0] + h1 * w2[1] + bias2[0]);
+        predictions[s] = out;
+    }
+    apply(predictions, (f32 p) { return roundf(p); });
+
+    printf("predicoes finais (XOR):\n");
+    for (i32 s = 0; s < 4; s++) {
+        printf("  %.0f xor %.0f = %.0f (esperado %.0f)\n", x0[s], x1[s], predictions[s], y[s]);
+    }
+
+    return 0;
+}

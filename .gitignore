@@ -1,0 +1,18 @@
+# artefatos de build do compilador
+/obj/
+/cdod
+/libcdod.a
+*.o
+*.d
+
+# C gerado pelos estagios -c/build completo (ver docs/architecture.md) -
+# fica visivel em build/ de proposito durante o desenvolvimento, mas e
+# um artefato derivado, nao fonte
+/build/
+
+# pacote relocavel gerado por "make dist"
+/dist/
+
+# configuracoes locais/pessoais do Claude Code (nao confundir com
+# .claude/settings.json, que seria compartilhado se existisse)
+.claude/settings.local.json

@@ -1,0 +1,218 @@
+(* ========================================================================== *)
+(*                        GRAMÁTICA EBNF - CDoD                               *)
+(* ========================================================================== *)
+
+<Program>            ::= { <TopLevelItem> }
+
+<TopLevelItem>       ::= <ImportDecl>
+                       | <ImportCDecl>
+                       | <ExternBlock>
+                       | <VariantDecl>
+                       | <SoaArrayDecl>
+                       | <VarDecl>
+                       | <FunctionDecl>
+                       | <C_TopLevel>
+
+(* --- 1. Módulos e Interoperabilidade C (FFI) --- *)
+<ImportDecl>         ::= "import" <StringLiteral> [ "as" <Identifier> ] ";"
+<ImportCDecl>        ::= "import_c" ( "<" <HeaderName> ">" | <StringLiteral> ) ";"
+
+<ExternBlock>        ::= "extern" "{" { <ExternItem> } "}"
+<ExternItem>         ::= "type" <Identifier> ";" 
+                       | <C_FunctionSignature> ";"
+
+(* --- 2. Tipos de Dados e Modificadores --- *)
+(* error / optional / soa / buffer / slice são modificadores de tipo:
+   não criam um tipo novo, dizem ao transpilador como tratar o valor
+   (error/optional: pode ser erro/ausente em vez do tipo) ou a memória
+   (buffer/slice: dono/visão de uma coleção; soa: layout AoS->SoA) do
+   tipo base que vem depois. São flags ORTOGONAIS entre si — cada um
+   descreve um eixo independente do mesmo tipo base, não um encadeamento
+   de construtores (não existe um "tipo soa T" intermediário que o
+   buffer "envolveria"; soa sozinho, sem buffer/slice, tampouco faz
+   sentido — não há o que inverter com coleção nenhuma por trás). Por
+   isso a ORDEM não importa: `error buffer soa Particle`, `buffer error
+   soa Particle` e `soa buffer error Particle` valem o mesmo. Mesmo
+   princípio que já valia para TagModifier (`error optional` /
+   `optional error`), só generalizado pra valer com buffer/slice/soa
+   também, em vez de um par isolado.
+   A gramática aceita qualquer combinação/ordem/repetição destes
+   modificadores; rejeitar combinações sem sentido (`buffer` E `slice`
+   juntos, `soa` sem `buffer`/`slice`, repetição do mesmo modificador
+   etc.) é checagem semântica, fora do escopo desta EBNF.
+   soa sobre array de TAMANHO FIXO (compile-time, sem arena) é caso à
+   parte, em <SoaArrayDecl> logo abaixo — de propósito, para não
+   inverter a ordem de um declarator C (ver comentário lá). *)
+<CDoDType>           ::= { <TypeModifier> } <ElementType>
+
+<TypeModifier>       ::= "error"
+                       | "optional"
+                       | "soa"
+                       | "buffer" [ <DimSpec> ]
+                       | "slice" [ <DimSpec> ]
+
+(* DimSpec: número de DIMENSÕES de um buffer/slice (ex: buffer(2) =
+   matriz — os dados continuam contíguos, (2) só liga metadados extras
+   como width/height/stride). Não confundir com FixedArraySpec (abaixo,
+   usada só por SoaArrayDecl): o "[N]" de um array de tamanho fixo é a
+   QUANTIDADE de elementos, compile-time. *)
+<DimSpec>            ::= "(" <IntegerLiteral> ")"
+
+<ElementType>        ::= <Identifier>             (* tipo nominal simples: arena, Particle, StepResult... *)
+                       | "map" <CDoDType> "," <CDoDType>
+                       | "string"                 (* Alias nativo para slice char *)
+                       | <TupleType>
+                       | <C_Type>
+
+(* map não usa "<" ">" (estilo C++/generics) — foge do resto da gramática,
+   que só usa "keyword + tipo(s) solto(s)", e "<"/">" já são operadores
+   válidos em C (comparação/shift), o que forçaria o lexer a desambiguar
+   por contexto. K e V são <CDoDType> soltos, sem parênteses ao redor:
+   parêntese aqui sinalizaria "parâmetro do modificador" (como o N de
+   buffer(N), ou _Atomic(int) em C) — mas K/V não parametrizam nada, são
+   o tipo em si. A vírgula entre eles não é estritamente necessária pro
+   parser (todo <CDoDType> já é autodelimitado — TypeModifier* para no
+   ElementType, TupleType para no ")", etc.), mas ajuda a leitura
+   quando K ou V são tipos compostos (map string, optional f32 scores;). *)
+
+<TupleType>          ::= "(" <CDoDType> { "," <CDoDType> } ")"
+
+(* soa sobre array de tamanho fixo: "soa" ElementType Nome "[" N "]" ";"
+   — mesma ordem de um declarator C (Tipo nome[N];), com "soa" só como
+   prefixo aditivo. Por isso não reusa <CDoDType> <Identifier> ";" (que
+   colocaria o "[N]" antes do nome, tipo "soa Tipo[N] nome;"): sem
+   "soa" na frente, "Tipo nome[N];" é C puro e nem entra na gramática do
+   CDOD (cai no C_TopLevel/C_Statement, mar de C) — com "soa", precisa
+   continuar parecendo a mesma declaração C, só com o prefixo a mais. *)
+<SoaArrayDecl>       ::= "soa" <Identifier> <Identifier> <FixedArraySpec> ";"
+<FixedArraySpec>     ::= "[" <IntegerLiteral> "]"
+
+(* --- 3. Tagged Unions (Variantes Genéricas) --- *)
+<VariantDecl>        ::= "variant" <Identifier> "{" { <VariantCase> } "}"
+<VariantCase>        ::= <Identifier> "(" [ <FieldList> ] ")" ";"
+<FieldList>          ::= <CDoDType> <Identifier> { "," <CDoDType> <Identifier> }
+
+(* --- 4. Modificadores de Concorrência (OpenMP) --- *)
+<ParallelMod>        ::= "parallel" [ "(" "reduce" ":" <Operator> <Identifier> ")" ]
+<Operator>           ::= "+" | "-" | "*" | "&" | "|" | "^"
+
+(* --- 5. Declarações e Controle de Fluxo (Ilhas CDoD) --- *)
+<Statement>          ::= <ForeachStmt>
+                       | <ApplyStmt>
+                       | <SpawnStmt>
+                       | <DeferStmt>
+                       | <TupleDestructure>
+                       | <SoaArrayDecl>
+                       | <VarDecl>
+                       | <IntrinsicStmt>          (* Mutações de buffer *)
+                       | <C_Statement>
+
+<ForeachStmt>        ::= [ <ParallelMod> ] "foreach" "(" <ForeachBinding> ":" <Expression> ")" <Block>
+<ForeachBinding>     ::= <CDoDType> [ "*" ] <Identifier> 
+                       | <TupleBinding>
+
+(* Tuplas agora abraçam o c_unpack e funções múltiplas *)
+<TupleDestructure>   ::= <TupleBinding> "=" <Expression> ";"
+<TupleBinding>       ::= "(" <CDoDType> <Identifier> { "," <CDoDType> <Identifier> } ")"
+
+(* Declaração de variável solta: o construto mais comum em qualquer
+   arquivo de teste (i32 count;, f32 total = 0;, buffer f32 data =
+   alloc(...);). Não cabia em C_TopLevel/C_Statement porque um CDoDType
+   com TypeModifier (error/optional/soa/buffer/slice) ou ElementType
+   (map/tupla) não é C válido — precisa de regra própria. *)
+<VarDecl>            ::= <CDoDType> [ "*" ] <Identifier> [ "=" <Expression> ] ";"
+
+(* Declaração/definição de função com CDoDType — reconhecida
+   estruturalmente (não cai em C_TopLevel) porque o codegen precisa dos
+   tipos dos parâmetros para o name mangling de sobrecarga (specs.md,
+   "Sobrecarga de funções"; docs/codegen_design.md §3/§5.9). Só entra
+   nesta forma quando o tipo de retorno começa com um TypeModifier, tipo
+   primitivo, "map", "string" ou tupla "(" — um <Identifier> isolado
+   (ex: "int main", "StepResult foo") NUNCA inicia FunctionDecl, cai em
+   C_TopLevel/C_Statement (o "mar" de C) mesmo, evitando ambiguidade com
+   definições de função C comuns (checagem sintática, não semântica —
+   ver parser.c). Corpo ausente (";" no lugar de <Block>) é um
+   protótipo (ex: "optional f32 maybe_value(void);"). *)
+<FunctionDecl>       ::= <CDoDType> <Identifier> "(" [ <ParamList> ] ")" ( <Block> | ";" )
+<ParamList>          ::= "void" | <FieldList>
+
+(* apply é só um intrínseco que aplica um lambda a uma coleção — reusa
+   <LambdaExpr> (já tipado, mesmo lambda válido em qualquer expressão)
+   em vez de um IdentifierList paralelo e sem tipo próprio. *)
+<ApplyStmt>          ::= [ <ParallelMod> ] "apply" "(" <Expression> "," <LambdaExpr> ")" ";"
+
+<DeferStmt>          ::= "defer" [ "(" <Expression> ")" ] <DeferBody>
+<DeferBody>          ::= ";" 
+                       | <Block> 
+                       | <Statement>
+
+<SpawnStmt>          ::= "spawn" <Block>
+<Block>              ::= "{" { <Statement> } "}"
+
+(* --- 6. Expressões e Intrínsecas --- *)
+<Expression>         ::= <LambdaExpr>
+                       | <AllocExpr>
+                       | <SliceOrIndexExpr>
+                       | <TaggedTernaryExpr>
+                       | <IntrinsicCall>          (* Metadados e FFI *)
+                       | <C_Expression>
+
+(* Lambda: permitida onde uma expressão é permitida (specs.md).
+   Reaproveita <FieldList> (params tipados) e <Block> (corpo). *)
+<LambdaExpr>         ::= "(" [ <FieldList> ] ")" <Block>
+
+(* Alocação unificada sobre arena: 'alloc' serve para buffer/slice/map/
+   soa/array de tamanho fixo — não há alloc_soa/alloc_matrix/alloc_map,
+   o próprio <CDoDType> declarado do lado esquerdo já carrega o
+   modificador. A quantidade de <Expression> de tamanho no final deve
+   bater com as dimensões do tipo (checagem semântica, fora desta EBNF). *)
+<AllocExpr>          ::= "alloc" "(" <Expression> "," <CDoDType> { "," <Expression> } ")"
+
+(* Indexação N-Dimensional [y, x] e Fatiamento com limites opcionais [:5, 2:10] *)
+<SliceOrIndexExpr>   ::= <Identifier> "[" [ <Expression> ] { ( "," | ":" ) [ <Expression> ] } "]"
+
+<TaggedTernaryExpr>  ::= <Expression> "?" [ <Expression> ] [ ":" <Expression> ]
+
+(* --- 7. Intrínsecas de Compilador (Interceptadas na AST) --- *)
+(* Estas expressões retornam valores (R-Values) e não modificam estado *)
+<IntrinsicCall>      ::= ( "len" | "cap" | "width" | "height" | "stride" ) "(" <Identifier> ")"
+                       | "c_unpack" "(" <Identifier> ")"
+                       | "c_str" "(" "&" <Identifier> "," <Expression> ")"
+                       | "concat" "(" "&" <Identifier> { "," <Expression> } ")"
+                       | "fmt" "(" "&" <Identifier> "," <StringLiteral> { "," <Expression> } ")"
+                       | "print" "(" <StringLiteral> { "," <Expression> } ")"
+
+(* Estas declarações causam mutação e exigem ponteiro (&) para o alvo *)
+<IntrinsicStmt>      ::= "clear" "(" "&" <Identifier> ")" ";"
+                       | "resize" "(" "&" <Identifier> "," "&" <Identifier> "," <Expression> ")" ";"
+                       | "reserve" "(" "&" <Identifier> "," "&" <Identifier> "," <Expression> ")" ";"
+                       | "push" "(" "&" <Identifier> "," "&" <Identifier> "," <Expression> ")" ";"
+                       | "push_str" "(" "&" <Identifier> "," "&" <Identifier> "," <Expression> ")" ";"
+                       | "pop" "(" "&" <Identifier> ")" ";"
+                       | "swap_remove" "(" "&" <Identifier> "," <Expression> ")" ";"
+
+(* ========================================================================== *)
+(* TERMINAIS E NÓS GENÉRICOS (O "Mar" do C)                                   *)
+(* ========================================================================== *)
+<Identifier>         ::= [a-zA-Z_] { [a-zA-Z0-9_] }
+<IntegerLiteral>     ::= [0-9] { [0-9] }
+<StringLiteral>      ::= '"' { <Any_Character> } '"'
+<HeaderName>         ::= { <Any_Character_Except_Gt> } ".h"
+<C_TopLevel>         ::= (* Structs, enums, vars globais e funções C *)
+<C_FunctionSignature>::= (* Assinaturas de função C clássicas *)
+<C_Statement>        ::= (* Qualquer sintaxe C: if, while, break, switch, /* asm */ *)
+<C_Expression>       ::= (* Qualquer matemática, cast, pointer deref do C *)
+<C_Type>             ::= (* Tipos C padrão (int, f32, FILE*, etc) *)
+
+(* Nota de implementação (parser.c): estes 5 "terminais" não são opacos na
+   prática — o parser não entende if/while/for/switch, mas trata "{" como
+   delimitador universal de bloco e reabre recursivamente como um novo
+   Block sempre que o encontra (inclusive dentro de if/while/for/switch,
+   sem precisar reconhecer essas palavras), e continua vigiando, token a
+   token, por um gatilho CDOD inequívoco (palavra reservada, "?" de
+   ternário, "identificador[", "){" de lambda) mesmo em meio a texto que
+   pareceria "só C". É assim que um alloc/foreach/defer/?: pode aparecer
+   em qualquer lugar do arquivo-fonte, não só nos pontos que a gramática
+   lista explicitamente. C_TopLevel/C_Statement/C_Expression, portanto,
+   viram uma sequência de fragmentos (raw ou reconhecido), não um span
+   único — ver docs/codegen_design.md e a AST em src/ast.h (Fragment). *)

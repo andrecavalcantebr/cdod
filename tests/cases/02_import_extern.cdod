@@ -1,0 +1,16 @@
+// Teste 02: ImportDecl, ImportCDecl, ExternBlock, ExternItem.
+
+import "matlab" as mat;
+import_c <stdio.h>;
+import_c "raylib.h";
+
+extern {
+    type GLFWwindow;
+    void glClear(unsigned int mask);
+    int  glfwInit(void);
+}
+
+int main(void) {
+    mat.filter(matrix, coef);   // transpiler deve gerar matlab_filter(...)
+    return 0;
+}

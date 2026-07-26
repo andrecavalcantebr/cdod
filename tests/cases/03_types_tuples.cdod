@@ -1,0 +1,21 @@
+// Teste 03: CDoDType / TypeModifier / ElementType / TupleType / slices / map,
+// e TupleDestructure (desempacotamento de tupla em variaveis).
+
+i32  count;
+ui8  flag;
+f64  precision;
+
+error i32            safe_div_result;
+optional f32          maybe_value_result;
+error optional ui64   risky_lookup_result;
+
+slice f32     samples;   // slice 1D, sem DimSpec
+slice(2) f32  grid;      // slice 2D (matriz)
+
+(f32, f32) origin;    // tupla de dois f32
+map i32, f32 scores;
+
+int main(void) {
+    (f32 ox, f32 oy) = origin;   // TupleDestructure
+    return 0;
+}

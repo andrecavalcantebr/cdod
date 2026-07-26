@@ -1,0 +1,26 @@
+// Teste 06: ForeachStmt classico e com TupleBinding, ApplyStmt (que
+// reusa LambdaExpr, com 1 e 2 parametros tipados) e ParallelMod com
+// reduce.
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);
+
+    buffer f32 data = alloc(&a, f32, 1000);
+
+    f32 total = 0;
+    parallel(reduce: + total) foreach (f32 x : data) {
+        total = total + x;
+    }
+
+    map i32, f32 scores = alloc(&a, map i32, f32, 64);
+    foreach ((i32 key, f32 val) : scores) {
+        printf("%d -> %f\n", key, val);
+    }
+
+    apply(data, (f32 x) { return x * 2.0f; });
+    apply(data, (f32 x, i32 i) { return x + i; });   // LambdaExpr com 2 parametros
+
+    return 0;
+}

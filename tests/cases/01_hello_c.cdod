@@ -1,0 +1,10 @@
+// Teste 01: nenhum construto CDoD, so C puro.
+// Verifica que o "parser de ilhas" nao mexe em nada e que o codegen
+// preserva o codigo como esta, so acrescentando diretivas #line.
+
+#include <stdio.h>
+
+int main(void) {
+    printf("hello from plain C23 island\n");
+    return 0;
+}

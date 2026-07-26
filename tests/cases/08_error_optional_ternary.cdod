@@ -1,0 +1,22 @@
+// Teste 08: TaggedTernaryExpr - desempacotamento e propagacao de erro,
+// nas duas formas (com e sem ramo ":").
+
+error i32 safe_div(i32 a, i32 b) {
+    if (b == 0) {
+        error i32 result;
+        return result;
+    }
+    return a / b;
+}
+
+optional f32 maybe_value(void);
+
+int main(void) {
+    i32 x = safe_div(10, 2) ? : -1;   // se erro, usa -1
+    i32 y = safe_div(10, 0) ?;        // desempacota ou propaga erro
+
+    optional f32 maybe = maybe_value();
+    f32 v = maybe ? : 0.0f;
+
+    return 0;
+}

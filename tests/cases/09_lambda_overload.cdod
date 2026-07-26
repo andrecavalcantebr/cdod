@@ -1,0 +1,16 @@
+// Teste 09: lambdas em posicao de expressao, e sobrecarga de funcoes
+// por aridade e por tipo (name mangling amigavel no codegen).
+
+i32 add(i32 a, i32 b) { return a + b; }
+f32 add(f32 a, f32 b) { return a + b; }
+i32 add(i32 a, i32 b, i32 c) { return a + b + c; }
+
+int main(void) {
+    i32 (*fn)(i32, i32) = (i32 a, i32 b){ return a * b; };
+
+    i32 r1 = add(1, 2);          // deve mangle p/ add_i32_i32
+    f32 r2 = add(1.0f, 2.0f);    // deve mangle p/ add_f32_f32
+    i32 r3 = add(1, 2, 3);       // deve mangle p/ add_i32_i32_i32 (aridade 3)
+
+    return 0;
+}

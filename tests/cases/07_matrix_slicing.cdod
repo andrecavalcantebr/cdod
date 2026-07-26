@@ -1,0 +1,17 @@
+// Teste 07: alloc de buffer(2) (matriz) e SliceOrIndexExpr (indexacao 2D
+// e fatiamento espacial com ":").
+
+int main(void) {
+    arena a;
+    init_arena(&a);
+    defer(&a);
+
+    buffer(2) f32 matrix = alloc(&a, f32, 10, 10);
+
+    slice f32 row          = matrix[3, :];     // linha inteira, O(1)
+    slice f32 col          = matrix[:, 2];     // coluna inteira
+    f32       cell         = matrix[3, 2];     // indexacao 2D direta
+    slice f32 slice_range  = matrix[2:5, 0];   // range [inicio, fim)
+
+    return 0;
+}
